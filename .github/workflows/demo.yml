@@ -1,0 +1,70 @@
+# The demo: a payroll run, an inline COBOL shell step, and outputs
+# flowing from COBOL to bash and back to COBOL. Look at the run's
+# Summary tab for the table COBOL wrote.
+name: COBOL demo
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      raise-pct:
+        description: 'Raise for everyone, in percent'
+        default: '4.25'
+
+permissions:
+  contents: read
+
+jobs:
+  payroll:
+    name: Quarterly payroll (in COBOL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run payroll
+        id: payroll
+        uses: ./
+        with:
+          program: examples/payroll.cbl
+          inputs: |
+            raise-pct=${{ github.event.inputs.raise-pct || '4.25' }}
+            fiscal-year=2026
+
+      - name: Read COBOL's outputs from bash
+        env:
+          TOTAL: ${{ fromJSON(steps.payroll.outputs.outputs)['total-payroll'] }}
+          HEADCOUNT: ${{ fromJSON(steps.payroll.outputs.outputs).headcount }}
+        run: |
+          echo "COBOL says total payroll is $TOTAL for $HEADCOUNT people."
+          echo "COBOL also exported PAYROLL_STATUS=$PAYROLL_STATUS to the job."
+
+      - name: Audit it, in COBOL, as a shell
+        id: audit
+        shell: cobol {0}
+        env:
+          TOTAL: ${{ fromJSON(steps.payroll.outputs.outputs)['total-payroll'] }}
+        run: |
+          IDENTIFICATION DIVISION.
+          PROGRAM-ID. AUDIT.
+          DATA DIVISION.
+          WORKING-STORAGE SECTION.
+          COPY ACTIONS.
+          01 WS-TOTAL-TEXT PIC X(20).
+          01 WS-TOTAL      PIC 9(10)V99.
+          PROCEDURE DIVISION.
+              ACCEPT WS-TOTAL-TEXT FROM ENVIRONMENT "TOTAL"
+              COMPUTE WS-TOTAL = FUNCTION NUMVAL(WS-TOTAL-TEXT)
+              MOVE "verdict" TO GH-NAME
+              IF WS-TOTAL < 400000
+                  MOVE "APPROVED BY THE MAINFRAME" TO GH-VALUE
+              ELSE
+                  MOVE "REFERRED TO THE COMMITTEE" TO GH-VALUE
+              END-IF
+              CALL "GH-SET-OUTPUT" USING GH-ARGS
+              MOVE "Audit" TO GH-NAME
+              CALL "GH-NOTICE" USING GH-ARGS
+              GOBACK.
+
+      - name: Use the inline step's output
+        run: echo "Auditor's verdict was ${{ steps.audit.outputs.verdict }}"

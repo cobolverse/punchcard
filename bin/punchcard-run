@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# punchcard-run - the `program:` mode of the action.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+prog="$PUNCHCARD_PROGRAM"
+if [ ! -f "$prog" ]; then
+  echo "::error title=punchcard::$prog not found. Did you forget actions/checkout, or drop the card deck?"
+  exit 1
+fi
+
+# inputs: name=value per line  ->  INPUT_NAME, like @actions/core expects
+while IFS= read -r line || [ -n "$line" ]; do
+  line="${line#"${line%%[![:space:]]*}"}"
+  [ -z "$line" ] && continue
+  case "$line" in \#*) continue ;; esac
+  if [[ "$line" != *=* ]]; then
+    echo "::warning title=punchcard::ignoring input line without '=': $line"; continue
+  fi
+  name="${line%%=*}"; value="${line#*=}"
+  name="$(echo "$name" | tr '[:lower:] -' '[:upper:]__' | tr -cd 'A-Z0-9_')"
+  export "INPUT_${name}=${value}"
+done <<< "${PUNCHCARD_INPUTS:-}"
+
+# Let COBOL write outputs to a private file, so we can also hand them
+# back as one JSON object (composite actions can't declare outputs
+# dynamically; COBOL doesn't care, but YAML does).
+real_output="${GITHUB_OUTPUT:-/dev/null}"
+export GITHUB_OUTPUT="$(mktemp)"
+export PUNCHCARD_DISPLAY="$prog"
+
+read -r -a args <<< "${PUNCHCARD_ARGS:-}"   # plain word split; no eval, no surprises
+"$here/bin/cobol" "$prog" "${args[@]}"
+rc=$?
+
+python3 - "$GITHUB_OUTPUT" "$real_output" "$rc" <<'PY'
+import json, sys, uuid
+src, dst, rc = sys.argv[1], sys.argv[2], sys.argv[3]
+out, lines = {}, open(src, encoding="utf-8", errors="replace").read().splitlines()
+i = 0
+while i < len(lines):
+    line = lines[i]
+    if "<<" in line and ("=" not in line or line.index("<<") < line.index("=")):
+        name, delim = line.split("<<", 1)
+        buf, i = [], i + 1
+        while i < len(lines) and lines[i] != delim:
+            buf.append(lines[i]); i += 1
+        out[name] = "\n".join(buf)
+    elif "=" in line:
+        name, value = line.split("=", 1)
+        out[name] = value
+    i += 1
+with open(dst, "a", encoding="utf-8") as f:
+    d = "PUNCHCARD_" + uuid.uuid4().hex
+    f.write(f"json<<{d}\n{json.dumps(out)}\n{d}\n")
+    f.write(f"rc={rc}\n")
+    for k, v in out.items():           # also as plain step outputs
+        f.write(f"{k}<<{d}\n{v}\n{d}\n")
+PY
+rm -f "$GITHUB_OUTPUT"
+if [ $rc -ne 0 ]; then
+  echo "::error title=punchcard::$prog ended with RETURN-CODE $rc. ABEND."
+fi
+exit $rc

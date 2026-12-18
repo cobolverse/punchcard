@@ -1,0 +1,59 @@
+name: 'Punchcard: COBOL steps'
+description: 'Run COBOL as a GitHub Actions step. Inputs, outputs, env, job summaries and annotations, all from COBOL.'
+author: 'iladin'
+branding:
+  icon: 'cpu'
+  color: 'blue'
+
+inputs:
+  program:
+    description: >
+      Path to a COBOL program (.cbl) to compile and run. Leave it empty to
+      only install GnuCOBOL and the `cobol` shell, so later steps can use
+      `shell: cobol {0}`.
+    required: false
+    default: ''
+  inputs:
+    description: >
+      Inputs for the program, one `name=value` per line. Each is exported as
+      INPUT_<NAME>, exactly like a JavaScript action, so GH-GET-INPUT can read it.
+    required: false
+    default: ''
+  args:
+    description: 'Command-line arguments (ACCEPT ... FROM ARGUMENT-VALUE).'
+    required: false
+    default: ''
+  format:
+    description: 'Source format: fixed, free or auto.'
+    required: false
+    default: 'auto'
+  cobc-flags:
+    description: 'Extra flags for cobc, e.g. -std=ibm.'
+    required: false
+    default: ''
+
+outputs:
+  outputs:
+    description: 'JSON object of every output the program set with GH-SET-OUTPUT. Use fromJSON(steps.<id>.outputs.outputs).<name>.'
+    value: ${{ steps.run.outputs.json }}
+  return-code:
+    description: 'The RETURN-CODE the program ended with (0 unless it failed the step).'
+    value: ${{ steps.run.outputs.rc }}
+
+runs:
+  using: composite
+  steps:
+    - name: Mount the COBOL tape
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/bin/install-cobol"'
+    - name: Submit the job deck
+      id: run
+      if: inputs.program != ''
+      shell: bash
+      env:
+        PUNCHCARD_PROGRAM: ${{ inputs.program }}
+        PUNCHCARD_INPUTS: ${{ inputs.inputs }}
+        PUNCHCARD_ARGS: ${{ inputs.args }}
+        PUNCHCARD_FORMAT: ${{ inputs.format }}
+        PUNCHCARD_FLAGS: ${{ inputs.cobc-flags }}
+      run: '"$GITHUB_ACTION_PATH/bin/punchcard-run"'

@@ -1,0 +1,113 @@
+# Self-tests. If these pass, COBOL is a supported CI language.
+name: Test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Payroll gives the exact total
+        id: payroll
+        uses: ./
+        with:
+          program: examples/payroll.cbl
+          inputs: |
+            raise-pct=4.25
+            fiscal-year=1999
+      - name: Check payroll outputs, env and summary
+        env:
+          OUTPUTS: ${{ steps.payroll.outputs.outputs }}
+          RC: ${{ steps.payroll.outputs.return-code }}
+        run: |
+          set -x
+          test "$(jq -r '."total-payroll"' <<< "$OUTPUTS")" = 339335.56
+          test "$(jq -r .headcount <<< "$OUTPUTS")" = 5
+          test "$RC" = 0
+          test "$PAYROLL_STATUS" = BALANCED
+          grep -q 'HOWARD BROMBERG | \$58,000.99 | \$60,466.03' "$GITHUB_STEP_SUMMARY"
+
+      - name: Command-line args reach ARGUMENT-VALUE
+        id: args
+        uses: ./
+        with:
+          program: examples/args.cbl
+          args: alpha beta gamma
+      - run: test '${{ fromJSON(steps.args.outputs.outputs).args }}' = 'alpha,beta,gamma,'
+
+      - name: Inline free-format COBOL as a shell
+        id: inline
+        shell: cobol {0}
+        env:
+          INPUT_WHO: Grace
+        run: |
+          IDENTIFICATION DIVISION.
+          PROGRAM-ID. INLINE.
+          DATA DIVISION.
+          WORKING-STORAGE SECTION.
+          COPY ACTIONS.
+          01 WS-WHO PIC X(64).
+          PROCEDURE DIVISION.
+              MOVE "who" TO GH-NAME
+              CALL "GH-GET-INPUT" USING GH-ARGS
+              MOVE GH-VALUE TO WS-WHO
+              MOVE "greeting" TO GH-NAME
+              MOVE SPACES TO GH-VALUE
+              STRING "HELLO, " FUNCTION TRIM(WS-WHO) DELIMITED BY SIZE
+                  INTO GH-VALUE
+              CALL "GH-SET-OUTPUT" USING GH-ARGS
+              GOBACK.
+      - run: test '${{ steps.inline.outputs.greeting }}' = 'HELLO, Grace'
+
+      - name: A nonzero RETURN-CODE fails the step
+        id: abend
+        continue-on-error: true
+        uses: ./
+        with:
+          program: examples/abend.cbl
+      - name: A compile error fails the step
+        id: broken
+        continue-on-error: true
+        uses: ./
+        with:
+          program: examples/broken.cbl
+      - name: Both failed, as they should
+        run: |
+          test '${{ steps.abend.outcome }}' = failure
+          test '${{ steps.abend.outputs.return-code }}' = 8
+          test '${{ steps.broken.outcome }}' = failure
+
+  container:
+    name: Test in a Debian container (root, no sudo)
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      # Plain git instead of actions/checkout, so this also works for
+      # SHA-256 repositories.
+      - name: Get the deck with plain git
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          apt-get update -qq && apt-get install -y -qq git ca-certificates python3 >/dev/null
+          git config --global --add safe.directory '*'
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" clone -q --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          git checkout -q "$GITHUB_SHA"
+      - id: payroll
+        uses: ./
+        with:
+          program: examples/payroll.cbl
+      - run: test '${{ fromJSON(steps.payroll.outputs.outputs).headcount }}' = 5

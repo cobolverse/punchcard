@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# install-cobol - put GnuCOBOL and the `cobol` shell on this runner.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+sudo_() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+if command -v cobc >/dev/null 2>&1; then
+  echo "GnuCOBOL already mounted: $(cobc --version | head -1)"
+else
+  case "$(uname -s)" in
+    Linux)
+      if command -v apt-get >/dev/null 2>&1; then
+        export DEBIAN_FRONTEND=noninteractive
+        sudo_ apt-get update -qq
+        # Ubuntu calls it gnucobol3 on 22.04/24.04; Debian may call it gnucobol.
+        sudo_ apt-get install -y -qq --no-install-recommends gnucobol3 >/dev/null \
+          || sudo_ apt-get install -y -qq --no-install-recommends gnucobol >/dev/null
+      elif command -v dnf >/dev/null 2>&1; then
+        sudo_ dnf install -y -q gnucobol
+      elif command -v apk >/dev/null 2>&1; then
+        sudo_ apk add --no-cache gnucobol
+      else
+        echo "::error title=punchcard::No package manager I recognize. Bring your own cobc." ; exit 1
+      fi ;;
+    Darwin)
+      brew install gnucobol >/dev/null ;;
+    *)
+      echo "::error title=punchcard::$(uname -s) is not supported. Have you considered a mainframe?" ; exit 1 ;;
+  esac
+  echo "GnuCOBOL mounted: $(cobc --version | head -1)"
+fi
+
+# Put `cobol` on PATH for every later step, so `shell: cobol {0}` works.
+bindir="${RUNNER_TEMP:-/tmp}/punchcard/bin"
+mkdir -p "$bindir"
+ln -sf "$here/bin/cobol" "$bindir/cobol"
+if [ -n "${GITHUB_PATH:-}" ]; then echo "$bindir" >> "$GITHUB_PATH"; fi
+echo "PUNCHCARD_HOME=$here" >> "${GITHUB_ENV:-/dev/null}"
+
+# Pre-punch the toolkit so the first real step is fast.
+echo 'IDENTIFICATION DIVISION.
+PROGRAM-ID. IPL.
+PROCEDURE DIVISION.
+    GOBACK.' > "${RUNNER_TEMP:-/tmp}/punchcard/ipl.cbl"
+PUNCHCARD_FORMAT=free "$here/bin/cobol" "${RUNNER_TEMP:-/tmp}/punchcard/ipl.cbl"
+echo "IPL complete. Ready for COBOL."

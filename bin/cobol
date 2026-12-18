@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# cobol - compile-and-go for COBOL, the way the 1960s intended.
+#
+#   cobol PROGRAM.cbl [ARGS...]
+#
+# Doubles as a GitHub Actions custom shell:
+#   - run: |
+#       DISPLAY "HELLO FROM THE MAINFRAME".
+#     shell: cobol {0}
+#
+# Env knobs:
+#   PUNCHCARD_FORMAT   fixed | free | auto (default auto)
+#   PUNCHCARD_FLAGS    extra flags for cobc
+#   PUNCHCARD_DISPLAY  name to show in annotations (default: the file)
+set -uo pipefail
+
+if [ $# -lt 1 ]; then
+  echo "usage: cobol PROGRAM.cbl [ARGS...]" >&2
+  exit 64   # EX_USAGE, the closest thing to an ABEND
+fi
+
+src="$1"; shift
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+display="${PUNCHCARD_DISPLAY:-$src}"
+cache="${PUNCHCARD_CACHE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/punchcard}"
+mkdir -p "$cache"
+
+if ! command -v cobc >/dev/null 2>&1; then
+  echo "::error title=punchcard::cobc not found. Run iladin/punchcard first, or apt-get install gnucobol." >&2
+  exit 127
+fi
+
+# The toolkit (ACTIONS-CORE) is compiled once per runner and linked in.
+lib_obj="$cache/ACTIONS-CORE.o"
+if [ ! -s "$lib_obj" ] || [ "$here/lib/ACTIONS-CORE.cbl" -nt "$lib_obj" ]; then
+  cobc -c -fixed -o "$lib_obj" "$here/lib/ACTIONS-CORE.cbl" 2> >(grep -v -e _FORTIFY_SOURCE -e 'location of the previous definition' >&2) || exit 70
+fi
+
+work="$(mktemp -d "$cache/job.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+cp "$src" "$work/prog.cbl"
+
+# Fixed or free? Inline `shell: cobol` steps are almost always free
+# format (YAML eats your column 8). Files with sequence areas are fixed.
+format="${PUNCHCARD_FORMAT:-auto}"
+if [ "$format" = auto ]; then
+  if grep -qiE '>>[[:space:]]*SOURCE' "$work/prog.cbl"; then
+    format=directive
+  elif awk '
+      /^[[:space:]]*$/ { next }
+      { n++ }
+      # fixed form: cols 1-6 sequence/blank, col 7 indicator, code from 8
+      /^[ 0-9]{6}[ *\/D-]/ && length($0) >= 7 { ok++ }
+      END { exit !(n > 0 && ok == n) }' "$work/prog.cbl"; then
+    format=fixed
+  else
+    format=free
+  fi
+fi
+case "$format" in
+  fixed)     fmt_flag=(-fixed) ;;
+  free)      fmt_flag=(-free) ;;
+  directive) fmt_flag=() ;;
+  *) echo "::error title=punchcard::unknown format '$format' (want fixed, free or auto)" >&2; exit 64 ;;
+esac
+
+# shellcheck disable=SC2086
+cobc -x "${fmt_flag[@]}" -I "$here/copy" ${PUNCHCARD_FLAGS:-} \
+     -o "$work/prog" "$work/prog.cbl" "$lib_obj" 2> "$work/cobc.err"
+rc=$?
+# Turn cobc diagnostics into GitHub annotations on the right file/line.
+grep -v -e _FORTIFY_SOURCE -e 'location of the previous definition' "$work/cobc.err" |
+while IFS= read -r line; do
+  if [[ "$line" =~ prog\.cbl:([0-9]+):[[:space:]]*(error|warning|note):[[:space:]]*(.*)$ ]]; then
+    kind="${BASH_REMATCH[2]}"; [ "$kind" = note ] && kind=notice
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+      echo "::$kind file=$display,line=${BASH_REMATCH[1]},title=cobc::${BASH_REMATCH[3]}"
+    else
+      echo "$display:${BASH_REMATCH[1]}: $kind: ${BASH_REMATCH[3]}" >&2
+    fi
+  else
+    echo "$line" >&2
+  fi
+done
+if [ $rc -ne 0 ]; then
+  echo "::error title=punchcard::$display did not compile. Please resubmit your deck." >&2
+  exit $rc
+fi
+
+"$work/prog" "$@"
+exit $?
