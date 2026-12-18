@@ -38,7 +38,16 @@ jobs:
           test "$(jq -r .headcount <<< "$OUTPUTS")" = 5
           test "$RC" = 0
           test "$PAYROLL_STATUS" = BALANCED
-          grep -q 'HOWARD BROMBERG | \$58,000.99 | \$60,466.03' "$GITHUB_STEP_SUMMARY"
+
+      # Each step gets its own summary file, so run the program from bash
+      # (the `cobol` command is on PATH now) and check this step's file.
+      - name: The job summary table is right to the penny
+        env:
+          INPUT_RAISE_PCT: '4.25'
+        run: |
+          cobol examples/payroll.cbl
+          grep -F '| HOWARD BROMBERG | $58,000.99 | $60,466.03 |' "$GITHUB_STEP_SUMMARY"
+          grep -F '| **Total** | | **$339,335.56** |' "$GITHUB_STEP_SUMMARY"
 
       - name: Command-line args reach ARGUMENT-VALUE
         id: args
@@ -46,7 +55,8 @@ jobs:
         with:
           program: examples/args.cbl
           args: alpha beta gamma
-      - run: test '${{ fromJSON(steps.args.outputs.outputs).args }}' = 'alpha,beta,gamma,'
+      - name: Check args
+        run: test '${{ fromJSON(steps.args.outputs.outputs).args }}' = 'alpha,beta,gamma,'
 
       - name: Inline free-format COBOL as a shell
         id: inline
@@ -70,7 +80,8 @@ jobs:
                   INTO GH-VALUE
               CALL "GH-SET-OUTPUT" USING GH-ARGS
               GOBACK.
-      - run: test '${{ steps.inline.outputs.greeting }}' = 'HELLO, Grace'
+      - name: Check inline output
+        run: test '${{ steps.inline.outputs.greeting }}' = 'HELLO, Grace'
 
       - name: A nonzero RETURN-CODE fails the step
         id: abend
@@ -110,4 +121,5 @@ jobs:
         uses: ./
         with:
           program: examples/payroll.cbl
-      - run: test '${{ fromJSON(steps.payroll.outputs.outputs).headcount }}' = 5
+      - name: Check headcount
+        run: test '${{ fromJSON(steps.payroll.outputs.outputs).headcount }}' = 5
