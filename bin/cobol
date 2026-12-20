@@ -26,7 +26,7 @@ cache="${PUNCHCARD_CACHE:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/punchcard}"
 mkdir -p "$cache"
 
 if ! command -v cobc >/dev/null 2>&1; then
-  echo "::error title=punchcard::cobc not found. Run iladin/punchcard first, or apt-get install gnucobol." >&2
+  echo "::error title=punchcard::cobc not found. Run cobolverse/punchcard first, or apt-get install gnucobol." >&2
   exit 127
 fi
 

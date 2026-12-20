@@ -11,7 +11,7 @@ GitHub Actions workflows are job control language with better marketing. Punchca
 ```yaml
 - uses: actions/checkout@v4
 - id: payroll
-  uses: iladin/punchcard@main
+  uses: cobolverse/punchcard@main
   with:
     program: examples/payroll.cbl
     inputs: |
@@ -25,7 +25,7 @@ GitHub Actions workflows are job control language with better marketing. Punchca
 Run the action once with no `program`, and every later step can be COBOL, inline:
 
 ```yaml
-- uses: iladin/punchcard@main          # mounts GnuCOBOL and the `cobol` shell
+- uses: cobolverse/punchcard@main          # mounts GnuCOBOL and the `cobol` shell
 - id: audit
   shell: cobol {0}
   run: |
