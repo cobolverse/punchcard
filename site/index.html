@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punchcard: COBOL steps for GitHub Actions</title>
+<meta name="description" content="Write GitHub Actions steps in COBOL: inputs, outputs, job summaries and annotations. It is a joke, and it works.">
+<meta property="og:title" content="Punchcard: COBOL steps for GitHub Actions">
+<meta property="og:description" content="Your CI is now a mainframe.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M8 4h24v24H0V12z' fill='%23f0dda8'/><path d='M8 14h3v6H8zM15 9h3v6h-3zM22 17h3v6h-3z' fill='%231d4f91'/></svg>">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<a class="skip" href="#job">Skip to the job</a>
+<main><div class="hero">
+<header class="wrap top">
+  <a class="name" href="./">Punchcard</a>
+  <a class="opt" href="#shell">COBOL as a shell</a>
+  <a class="opt" href="#toolkit">Toolkit</a>
+  <a href="https://github.com/cobolverse/punchcard">GitHub</a>
+</header>
+<div class="wrap">
+  <h1>Your CI is now a mainframe</h1>
+  <p class="lead">Punchcard runs COBOL as GitHub Actions steps. It is a joke, and it works.</p>
+  <div class="punch">
+    <div class="cardbox"><svg id="card" viewBox="0 0 740 325" role="img" aria-labelledby="keys"></svg></div>
+    <label for="keys">Type on the keypunch</label>
+    <input type="text" id="keys" maxlength="80" spellcheck="false" autocapitalize="characters" autocomplete="off" value="           DISPLAY &quot;::warning::TPS REPORT MISSING COVER SHEET&quot;">
+    <p id="odd" role="status"></p>
+  </div>
+</div>
+</div>
+<section id="job">
+  <div class="wrap">
+    <h2>Submit a job</h2>
+    <div class="cols job">
+      <div>
+        <div class="controls">
+          <label>Program<select id="prog"><option value="payroll">payroll.cbl</option><option value="broken">broken.cbl</option><option value="abend">abend.cbl</option></select></label>
+          <label class="pay">Raise<select id="raise"></select></label>
+          <label class="pay">Fiscal year<select id="year"></select></label>
+        </div>
+        <div class="pane"><header>workflow step</header><pre id="yaml"></pre></div>
+        <div class="pane" style="margin-top:1rem"><header id="srcname"></header><pre id="src" tabindex="0" style="max-height:24rem"></pre></div>
+      </div>
+      <div>
+        <div class="paper"><p id="rc" role="status"></p><pre id="log" tabindex="0" aria-label="The step's log"></pre></div>
+        <div id="after"></div>
+      </div>
+    </div>
+    <p class="dim">Each of these ran through the action's own scripts, on GnuCOBOL, when this page was built.</p>
+  </div>
+</section>
+<section id="shell" class="band">
+  <div class="wrap cols">
+    <div><h2>COBOL as a shell</h2>
+      <p>Use the action once without a program, and every later step in the job can be COBOL. Inline steps are free format, because YAML has no respect for column 8.</p>
+      <p>A <code>RETURN-CODE</code> that isn't zero fails the step. If the program doesn't compile, the errors land on the right lines of your pull request, and you are asked to resubmit your deck.</p></div>
+    <div class="pane"><pre>- uses: cobolverse/punchcard@main
+- id: audit
+  shell: cobol {0}
+  run: |
+    IDENTIFICATION DIVISION.
+    PROGRAM-ID. AUDIT.
+    DATA DIVISION.
+    WORKING-STORAGE SECTION.
+    COPY ACTIONS.
+    PROCEDURE DIVISION.
+        MOVE "verdict" TO GH-NAME
+        MOVE "APPROVED" TO GH-VALUE
+        CALL "GH-SET-OUTPUT" USING GH-ARGS
+        GOBACK.
+- run: echo "${{ steps.audit.outputs.verdict }}"</pre></div>
+  </div>
+</section>
+<section id="toolkit">
+  <div class="wrap">
+    <h2>The toolkit, but 1959</h2>
+    <p><code>COPY ACTIONS</code> gives you a name and a value. Fill them in and call one of these.</p>
+    <table>
+      <tr><th>CALL</th><th>What you would have written in JavaScript</th></tr>
+      <tr><td><code>GH-GET-INPUT</code></td><td><code>core.getInput</code></td></tr>
+      <tr><td><code>GH-SET-OUTPUT</code></td><td><code>core.setOutput</code></td></tr>
+      <tr><td><code>GH-EXPORT-VAR</code></td><td><code>core.exportVariable</code></td></tr>
+      <tr><td><code>GH-SUMMARY</code></td><td><code>core.summary</code></td></tr>
+      <tr><td><code>GH-NOTICE</code>, <code>GH-WARNING</code>, <code>GH-ERROR</code></td><td><code>core.notice</code> and friends</td></tr>
+      <tr><td><code>GH-MASK</code></td><td><code>core.setSecret</code></td></tr>
+      <tr><td><code>GH-SET-FAILED</code></td><td><code>core.setFailed</code>, but final</td></tr>
+    </table>
+    <p>Away from GitHub they print what they would have done, so the same program runs on your laptop, or your mainframe. The <a href="https://github.com/cobolverse/punchcard#readme">README</a> has the rest.</p>
+  </div>
+</section>
+</main>
+<footer class="end"><div class="wrap">
+  <p>Part of <a href="https://cobolverse.github.io/">cobolverse</a>. The runner needs to be Linux, and the action installs GnuCOBOL on it. <span class="dim">Built from <a data-commit></a>.</span></p>
+</div></footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
