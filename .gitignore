@@ -1,3 +1,6 @@
 *.o
 *.so
 prog
+_site/
+__pycache__/
+node_modules/

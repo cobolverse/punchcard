@@ -1,5 +1,7 @@
 # Punchcard
 
+**[cobolverse.github.io/punchcard](https://cobolverse.github.io/punchcard/)**: punch a card, then submit a job.
+
 **Run COBOL as GitHub Actions steps. Your CI is now a mainframe.**
 
 GitHub Actions workflows are job control language with better marketing. Punchcard closes the loop: the steps themselves are COBOL. Inputs come in through the environment, outputs go out through `GITHUB_OUTPUT`, the job summary is written with `WRITE`, annotations are `DISPLAY`ed, and a nonzero `RETURN-CODE` fails the step. It compiles with GnuCOBOL on the runner, so nothing is mocked. It is a joke, and it works.
